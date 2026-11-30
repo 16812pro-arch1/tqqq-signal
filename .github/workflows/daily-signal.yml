@@ -60,9 +60,16 @@ jobs:
         run: |
           : "${BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in Actions secrets}"
           : "${CHAT_ID:?Set TELEGRAM_CHAT_ID in Actions secrets}"
-          curl --silent --show-error --fail --max-time 45 \
+          curl --silent --show-error --max-time 45 \
             --form-string "chat_id=$CHAT_ID" \
             --form "photo=@signal.png;type=image/png" \
             --form-string "caption=TQQQ 매매 시그널 · $(TZ=Asia/Seoul date '+%Y.%m.%d %H:%M') KST 캡처" \
             "https://api.telegram.org/bot${BOT_TOKEN}/sendPhoto" --output telegram-response.json
-          python3 -c 'import json; assert json.load(open("telegram-response.json"))["ok"] is True'
+          python3 - <<'PY'
+          import json
+          with open("telegram-response.json") as response:
+              result = json.load(response)
+          if not result.get("ok"):
+              raise SystemExit("Telegram {}: {}".format(result.get("error_code"), result.get("description")))
+          print("Telegram accepted the signal photo.")
+          PY
