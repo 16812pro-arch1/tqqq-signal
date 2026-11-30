@@ -2,9 +2,6 @@ name: TQQQ 아침 시그널
 on:
   schedule:
     - cron: '0 23 * * *' # 한국시간 매일 오전 8시
-  push:
-    branches: [codex/daily-signal-telegram]
-    paths: [.github/workflows/daily-signal.yml]
   workflow_dispatch:
 
 permissions: {}
