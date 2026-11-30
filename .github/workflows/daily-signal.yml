@@ -1,0 +1,72 @@
+name: TQQQ 아침 시그널
+on:
+  schedule:
+    - cron: '0 23 * * *' # 한국시간 매일 오전 8시
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: daily-tqqq-telegram
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install screenshot browser
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx --no-install playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
+
+      - name: Capture the loaded signal tab
+        run: |
+          node <<'JS'
+          const { chromium } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage({
+                viewport: { width: 430, height: 900 }, deviceScaleFactor: 2,
+                locale: 'ko-KR', timezoneId: 'Asia/Seoul'
+              });
+              const app = page.locator('#app');
+              for (let attempt = 1; attempt <= 3; attempt++) {
+                try {
+                  await page.goto('https://16812pro-arch1.github.io/tqqq-signal/', { waitUntil: 'domcontentloaded' });
+                  await app.getByRole('heading', { name: '최근 5일', exact: true }).waitFor({ timeout: 45000 });
+                  await app.getByRole('heading', { name: '매매 시그널', exact: true }).waitFor();
+                  await page.evaluate(() => document.fonts.ready.then(() => true));
+                  await app.screenshot({ path: 'signal.png', animations: 'disabled' });
+                  break;
+                } catch (error) {
+                  if (attempt === 3) throw error;
+                }
+              }
+            } finally {
+              await browser.close();
+            }
+          })().catch(error => { console.error(error.message); process.exitCode = 1; });
+          JS
+
+      - name: Send image to Telegram
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          : "${BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in Actions secrets}"
+          : "${CHAT_ID:?Set TELEGRAM_CHAT_ID in Actions secrets}"
+          curl --silent --show-error --max-time 45 \
+            --form-string "chat_id=$CHAT_ID" \
+            --form "photo=@signal.png;type=image/png" \
+            --form-string "caption=TQQQ 매매 시그널 · $(TZ=Asia/Seoul date '+%Y.%m.%d %H:%M') KST 캡처" \
+            "https://api.telegram.org/bot${BOT_TOKEN}/sendPhoto" --output telegram-response.json
+          python3 - <<'PY'
+          import json
+          with open("telegram-response.json") as response:
+              result = json.load(response)
+          if not result.get("ok"):
+              raise SystemExit("Telegram {}: {}".format(result.get("error_code"), result.get("description")))
+          print("Telegram accepted the signal photo.")
+          PY
