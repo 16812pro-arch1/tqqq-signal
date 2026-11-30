@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>TQQQ 매매 시그널 캡처</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #080e14; color: #edf2f7; font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 860px; margin: auto; }
+  img[hidden] { display: none; }
+  img { width: 100%; height: auto; display: block; }
+  p { padding: 0 16px; }
+  a { color: #9acaff; }
+</style>
+<main>
+  <p id="status">시그널 캡처를 불러오는 중입니다.</p>
+  <img id="capture" alt="발송 당시 TQQQ 매매 시그널 전체 화면" hidden>
+  <p><a href="./">실시간 시그널 페이지 열기</a></p>
+</main>
+<script>
+  const image = document.getElementById('capture');
+  const statusLine = document.getElementById('status');
+  function showError() {
+    image.hidden = true;
+    statusLine.hidden = false;
+    statusLine.textContent = '캡처를 불러올 수 없습니다. 아래에서 현재 시그널을 확인할 수 있습니다.';
+  }
+  try {
+    const url = new URL(new URLSearchParams(location.search).get('image'));
+    const domains = ['kakaocdn.net', 'daumcdn.net'];
+    if (!['https:', 'http:'].includes(url.protocol) || url.port || url.username || url.password ||
+        !domains.some(domain => url.hostname === domain || url.hostname.endsWith('.' + domain))) {
+      throw new Error('Invalid image address');
+    }
+    url.protocol = 'https:';
+    image.onload = () => { statusLine.hidden = true; image.hidden = false; };
+    image.onerror = showError;
+    image.src = url.href;
+  } catch {
+    showError();
+  }
+</script>
+</html>

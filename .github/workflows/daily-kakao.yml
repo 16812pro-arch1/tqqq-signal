@@ -69,13 +69,36 @@ jobs:
               await page.goto(url);
               await page.addScriptTag({ url: 'https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js' });
               await page.locator('#image').setInputFiles('signal.png');
-              const imageUrl = await page.evaluate(async key => {
+              const images = await page.evaluate(async key => {
                 Kakao.init(key);
-                const reply = await Kakao.Share.uploadImage({ file: document.querySelector('#image').files });
-                return reply.infos.original.url;
+                const files = document.querySelector('#image').files;
+                const source = await createImageBitmap(files[0]);
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 800;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#080e14';
+                ctx.fillRect(0, 0, 800, 800);
+                const scale = Math.min(800 / source.width, 800 / source.height);
+                const width = source.width * scale;
+                const height = source.height * scale;
+                ctx.drawImage(source, (800 - width) / 2, (800 - height) / 2, width, height);
+                source.close();
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+                if (!blob) throw new Error('Could not generate Kakao preview');
+                const preview = new DataTransfer();
+                preview.items.add(new File([blob], 'preview.png', { type: 'image/png' }));
+                const originalReply = await Kakao.Share.uploadImage({ file: files });
+                const previewReply = await Kakao.Share.uploadImage({ file: preview.files });
+                return { original: originalReply.infos.original.url, preview: previewReply.infos.original.url };
               }, process.env.JS_KEY);
-              if (!/^https?:\/\//.test(imageUrl)) throw new Error('Kakao returned no image URL');
-              fs.writeFileSync('kakao-image-url.txt', imageUrl);
+              for (const value of Object.values(images)) {
+                const image = new URL(value);
+                if (!['https:', 'http:'].includes(image.protocol) ||
+                    !/(^|\.)(kakaocdn\.net|daumcdn\.net)$/.test(image.hostname)) {
+                  throw new Error('Unexpected Kakao image URL');
+                }
+              }
+              fs.writeFileSync('kakao-images.json', JSON.stringify(images));
             } finally {
               await browser.close();
             }
@@ -129,12 +152,17 @@ jobs:
                   raise SystemExit('Refresh token storage failed. Repeat initial Kakao authorization.')
           site = 'https://16812pro-arch1.github.io/tqqq-signal/'
           link = {'web_url': site, 'mobile_web_url': site}
+          images = json.loads(Path('kakao-images.json').read_text())
+          viewer = site + 'capture.html?' + urlencode({'image': images['original']})
+          capture_link = {'web_url': viewer, 'mobile_web_url': viewer}
           date = datetime.now(ZoneInfo('Asia/Seoul')).strftime('%Y.%m.%d')
           template = {
               'object_type': 'feed',
-              'content': {'title': f'{date} TQQQ 아침 시그널', 'description': '오늘 캡처한 매매 시그널',
-                          'image_url': Path('kakao-image-url.txt').read_text().strip(), 'link': link},
-              'buttons': [{'title': '시그널 페이지 열기', 'link': link}]
+              'content': {'title': f'{date} TQQQ 아침 시그널', 'description': '사진을 누르면 발송 당시의 전체 캡처가 열립니다.',
+                          'image_url': images['preview'], 'image_width': 800, 'image_height': 800,
+                          'link': capture_link},
+              'buttons': [{'title': '전체 캡처 보기', 'link': capture_link},
+                          {'title': '시그널 페이지 열기', 'link': link}]
           }
           reply = post('https://kapi.kakao.com/v2/api/talk/memo/default/send',
                        {'template_object': json.dumps(template, ensure_ascii=False)},
