@@ -1,10 +1,13 @@
 name: TQQQ 카카오톡 아침 시그널
 on:
   schedule:
-    - cron: '0 23 * * *' # 한국시간 매일 오전 8시
+    - cron: '47 22 * * *' # 한국 07:47 준비, 08:00부터 발송
+    - cron: '17,47 23 * * *' # 한국 08:17, 08:47 미발송 채널 복구
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
+  actions: read
 concurrency:
   group: daily-tqqq-kakao
   cancel-in-progress: false
@@ -12,15 +15,38 @@ concurrency:
 jobs:
   send:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
+      - name: Load delivery check
+        if: github.event_name == 'schedule'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Check previous sends
+        if: github.event_name == 'schedule'
+        id: delivery
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/morning_delivery.py daily-kakao.yml 'Refresh credentials and deliver Kakao card'
+
       - name: Install screenshot browser
+        if: github.event_name != 'schedule' || steps.delivery.outputs.send == 'true'
         run: |
           npm install --no-save --ignore-scripts playwright@1.56.1
           npx --no-install playwright install --with-deps chromium
           sudo apt-get install -y fonts-noto-cjk
 
+      - name: Wait until 08:00 Korea time
+        if: github.event_name == 'schedule' && steps.delivery.outputs.send == 'true'
+        env:
+          TARGET: ${{ steps.delivery.outputs.target }}
+        run: |
+          remaining=$((TARGET - $(date +%s)))
+          if (( remaining > 0 )); then sleep "$remaining"; fi
+
       - name: Capture the loaded signal tab
+        if: github.event_name != 'schedule' || steps.delivery.outputs.send == 'true'
         run: |
           node <<'JS'
           const { chromium } = require('playwright');
@@ -51,6 +77,7 @@ jobs:
           JS
 
       - name: Upload signal.png to Kakao
+        if: github.event_name != 'schedule' || steps.delivery.outputs.send == 'true'
         env:
           JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
         run: |
@@ -106,6 +133,7 @@ jobs:
           JS
 
       - name: Refresh credentials and deliver Kakao card
+        if: github.event_name != 'schedule' || steps.delivery.outputs.send == 'true'
         env:
           REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
           CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
