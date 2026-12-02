@@ -35,12 +35,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/morning_delivery.py daily-signal.yml 'Send image to Telegram'
 
-      - name: Install screenshot browser
+      - name: Prepare screenshot browser
+        timeout-minutes: 5
         if: (github.event_name != 'schedule' && !inputs.only_if_missing) || steps.delivery.outputs.send == 'true'
         run: |
-          npm install --no-save --ignore-scripts playwright@1.56.1
-          npx --no-install playwright install --with-deps chromium
-          sudo apt-get install -y fonts-noto-cjk
+          npm install --no-save --ignore-scripts --no-audit --no-fund --fetch-retries=2 --fetch-timeout=30000 playwright@1.56.1
+          if command -v google-chrome > /dev/null; then
+            echo "SIGNAL_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx --no-install playwright install --with-deps chromium
+          fi
+          if [[ -z "$(fc-list :lang=ko)" ]]; then
+            sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y fonts-noto-cjk
+          fi
 
       - name: Wait until 08:00 Korea time
         if: (github.event_name == 'schedule' || inputs.only_if_missing) && steps.delivery.outputs.send == 'true'
@@ -56,7 +63,7 @@ jobs:
           node <<'JS'
           const { chromium } = require('playwright');
           (async () => {
-            const browser = await chromium.launch();
+            const browser = await chromium.launch({ executablePath: process.env.SIGNAL_CHROME });
             try {
               const page = await browser.newPage({
                 viewport: { width: 430, height: 900 }, deviceScaleFactor: 2,
