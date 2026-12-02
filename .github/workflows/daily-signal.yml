@@ -4,6 +4,11 @@ on:
     - cron: '47 22 * * *' # 한국 07:47 준비, 08:00부터 발송
     - cron: '17,47 23 * * *' # 한국 08:17, 08:47 미발송 채널 복구
   workflow_dispatch:
+    inputs:
+      only_if_missing:
+        description: Skip if already delivered this morning
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,27 +23,27 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Load delivery check
-        if: github.event_name == 'schedule'
+        if: (github.event_name == 'schedule' || inputs.only_if_missing)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
 
       - name: Check previous sends
-        if: github.event_name == 'schedule'
+        if: (github.event_name == 'schedule' || inputs.only_if_missing)
         id: delivery
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/morning_delivery.py daily-signal.yml 'Send image to Telegram'
 
       - name: Install screenshot browser
-        if: github.event_name != 'schedule' || steps.delivery.outputs.send == 'true'
+        if: (github.event_name != 'schedule' && !inputs.only_if_missing) || steps.delivery.outputs.send == 'true'
         run: |
           npm install --no-save --ignore-scripts playwright@1.56.1
           npx --no-install playwright install --with-deps chromium
           sudo apt-get install -y fonts-noto-cjk
 
       - name: Wait until 08:00 Korea time
-        if: github.event_name == 'schedule' && steps.delivery.outputs.send == 'true'
+        if: (github.event_name == 'schedule' || inputs.only_if_missing) && steps.delivery.outputs.send == 'true'
         env:
           TARGET: ${{ steps.delivery.outputs.target }}
         run: |
@@ -46,7 +51,7 @@ jobs:
           if (( remaining > 0 )); then sleep "$remaining"; fi
 
       - name: Capture the loaded signal tab
-        if: github.event_name != 'schedule' || steps.delivery.outputs.send == 'true'
+        if: (github.event_name != 'schedule' && !inputs.only_if_missing) || steps.delivery.outputs.send == 'true'
         run: |
           node <<'JS'
           const { chromium } = require('playwright');
@@ -77,7 +82,7 @@ jobs:
           JS
 
       - name: Send image to Telegram
-        if: github.event_name != 'schedule' || steps.delivery.outputs.send == 'true'
+        if: (github.event_name != 'schedule' && !inputs.only_if_missing) || steps.delivery.outputs.send == 'true'
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
