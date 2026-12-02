@@ -1,0 +1,31 @@
+name: Start daily signal delivery
+on:
+  push:
+    branches: [morning-delivery-clock]
+    paths: [.github/morning-date]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        workflow: [daily-signal.yml, daily-kakao.yml]
+    steps:
+      - name: Start missing delivery on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: ${{ matrix.workflow }}
+        run: |
+          expected=$(TZ=Asia/Seoul date +%F)
+          actual=$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/morning-date?ref=$GITHUB_SHA")
+          if [[ "$actual" != "$expected" ]]; then
+            echo "Ignoring a clock update for a different Seoul date."
+            exit 0
+          fi
+          gh workflow run "$WORKFLOW" --repo "$GITHUB_REPOSITORY" --ref main -f only_if_missing=true
